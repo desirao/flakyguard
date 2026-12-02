@@ -7,8 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  test-and-triage:
-    name: Lint, Test & FlakyGuard Triage
+  unit-and-guardrails:
+    name: Unit, Guardrail & Integration Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -17,7 +17,7 @@ jobs:
         with:
           fetch-depth: 10
 
-      - name: Set up Python
+      - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -28,10 +28,47 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run Pytest Suite with Coverage
+      - name: Run DevSecOps Guardrails (HMAC, Secret Redaction & Prompt Injection)
+        run: pytest -v tests/test_security.py
+
+      - name: Run Responsible AI Hallucination Guardrails
+        run: pytest -v tests/test_responsible_ai.py
+
+      - name: Run Core AI & DevOps Unit Tests (RAG, AST, Flakiness, Prompts, TestGen, Sourcegraph, Patch PR)
+        run: |
+          pytest -v \
+            tests/test_chunking.py \
+            tests/test_rag.py \
+            tests/test_flakiness.py \
+            tests/test_prompts.py \
+            tests/test_sourcegraph.py \
+            tests/test_testgen.py \
+            tests/test_patch_pr.py
+
+      - name: Run LangGraph Multi-Agent Workflow Tests
+        run: pytest -v tests/test_workflow.py
+
+      - name: Run WCAG 2.1 AA Accessibility Tests
+        run: pytest -v tests/test_accessibility.py
+
+      - name: Run FastAPI Integration & Endpoint Tests
+        run: |
+          pytest -v \
+            tests/test_health.py \
+            tests/test_incidents_api.py \
+            tests/test_rag_api.py
+
+      - name: Run Full Suite with Coverage Gate
         id: pytest_run
         run: |
-          pytest -v --cov=app --cov=tools --cov=llm tests/ | tee pytest_output.log
+          pytest -v \
+            --cov=app \
+            --cov=agents \
+            --cov=security \
+            --cov=tools \
+            --cov=llm \
+            --cov-report=term-missing \
+            tests/ | tee pytest_output.log
 
       - name: FlakyGuard Incident Triage Trigger on Failure
         if: failure()
@@ -41,12 +78,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "CI Failure detected! Formatting HMAC-signed payload for FlakyGuard-AI..."
-          
-          # Extract last 100 lines of failure output
+
           FAILURE_LOG=$(tail -n 100 pytest_output.log | base64 -w 0)
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          
-          # Construct payload JSON
+
           PAYLOAD=$(cat <<EOF
           {
             "event": "workflow_failure",
@@ -60,13 +95,66 @@ jobs:
           }
           EOF
           )
-          
-          # Compute HMAC SHA256 Signature
+
           SIGNATURE=$(echo -n "$PAYLOAD" | openssl dgst -sha256 -hmac "$FLAKYGUARD_SECRET" | awk '{print $2}')
-          
-          # Send Webhook to FlakyGuard Incident Intake
+
           echo "Dispatching HMAC-signed payload (Signature: sha256=$SIGNATURE) to $FLAKYGUARD_URL/api/v1/incidents/investigate"
           curl -s -X POST "$FLAKYGUARD_URL/api/v1/incidents/investigate" \
             -H "Content-Type: application/json" \
             -H "X-Hub-Signature-256: sha256=$SIGNATURE" \
             -d "$PAYLOAD" || echo "Webhook dispatched (offline/mock environment)"
+
+  rag-benchmark:
+    name: RAG 40-Question Retrieval Benchmark
+    runs-on: ubuntu-latest
+    needs: unit-and-guardrails
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install Dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run RAG Evaluation Benchmark
+        run: python benchmark/rag_eval.py
+
+  docker-build-check:
+    name: Docker Container Build Verification
+    runs-on: ubuntu-latest
+    needs: unit-and-guardrails
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Build FlakyGuard Docker Image
+        run: docker build -t flakyguard-ai:ci .
+
+  deploy-ec2:
+    name: Deploy to AWS EC2 (Optional CD)
+    runs-on: ubuntu-latest
+    needs: [rag-benchmark, docker-build-check]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.EC2_DEPLOY_ENABLED == 'true'
+
+    steps:
+      - name: Deploy via SSH to AWS EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER || 'ec2-user' }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -o StrictHostKeyChecking=no -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" "
+            cd /opt/flakyguard &&
+            git pull origin main &&
+            sudo systemctl restart flakyguard.service
+          "
