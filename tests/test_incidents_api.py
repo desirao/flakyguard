@@ -77,6 +77,10 @@ def test_get_incident_and_approval_workflow():
     assert approve_res.json()["status"] == "approved"
     assert approve_res.json()["pr_url"] is not None
 
+    pr_preview = client.get(approve_res.json()["pr_url"])
+    assert pr_preview.status_code == 200
+    assert "DRAFT PR" in pr_preview.text
+
 
 def test_get_nonexistent_incident_returns_404():
     res = client.get("/api/v1/incidents/INC-DOES-NOT-EXIST")

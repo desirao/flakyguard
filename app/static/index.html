@@ -49,8 +49,8 @@
     <section class="stat-grid" aria-label="System Key Performance Indicators">
       <div class="stat-card">
         <div class="stat-label">Active Incidents</div>
-        <div class="stat-value" id="stat-active-incidents">3</div>
-        <div class="stat-trend trend-neutral">1 Awaiting Approval</div>
+        <div class="stat-value" id="stat-active-incidents">0</div>
+        <div class="stat-trend trend-neutral" id="stat-awaiting-trend">0 Awaiting Approval</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Quarantine Rate</div>
@@ -114,12 +114,12 @@
 
             <div class="form-group">
               <label for="incident-repo" class="form-label">Repository & Branch</label>
-              <input type="text" id="incident-repo" class="form-control" value="desirao/flakyguard (main)" required>
+              <input type="text" id="incident-repo" class="form-control" placeholder="Loading live repository..." value="desirao/flakyguard (main)" required>
             </div>
 
             <div class="form-group">
               <label for="incident-commit" class="form-label">Head Commit SHA</label>
-              <input type="text" id="incident-commit" class="form-control" value="c8f2a17" required>
+              <input type="text" id="incident-commit" class="form-control" placeholder="Loading HEAD SHA..." value="HEAD" required>
             </div>
 
             <div class="form-group">
@@ -135,11 +135,7 @@
 
             <div class="form-group">
               <label for="incident-log-text" class="form-label">CI Console Failure Trace</label>
-              <textarea id="incident-log-text" class="form-control" spellcheck="false">FAILED tests/test_payment.py::test_charge_card - TimeoutError: Request timed out after 5000ms waiting for lock on card_id=9871
-Traceback (most recent call last):
-  File "app/services/checkout.py", line 84, in process_cart
-    user_id = cart.user.customer_id
-AttributeError: 'NoneType' object has no attribute 'customer_id'</textarea>
+              <textarea id="incident-log-text" class="form-control" spellcheck="false" placeholder="Loading live pytest failure trace from demo_target_repo..."></textarea>
             </div>
 
             <button type="submit" id="btn-run-investigation" class="btn btn-primary" style="width: 100%;">
@@ -157,35 +153,35 @@ AttributeError: 'NoneType' object has no attribute 'customer_id'</textarea>
 
           <!-- Stepper Workflow -->
           <div class="stepper" id="pipeline-stepper" aria-label="Investigation pipeline progression">
-            <div class="step-item completed" id="step-1">
-              <div class="step-icon" aria-hidden="true">&#10003;</div>
+            <div class="step-item" id="step-1">
+              <div class="step-icon" aria-hidden="true">1</div>
               <div class="step-body">
                 <div class="step-title">1. Webhook Ingest & Secret Redaction</div>
-                <div class="step-desc" id="step-1-desc">HMAC validated. Redacted 0 credentials, 1 IP address.</div>
+                <div class="step-desc" id="step-1-desc">Ready to sanitize logs and validate HMAC signature.</div>
               </div>
             </div>
 
-            <div class="step-item completed" id="step-2">
-              <div class="step-icon" aria-hidden="true">&#10003;</div>
+            <div class="step-item" id="step-2">
+              <div class="step-icon" aria-hidden="true">2</div>
               <div class="step-body">
                 <div class="step-title">2. Chain-of-Thought Router (router_v2)</div>
-                <div class="step-desc" id="step-2-desc">Classified as <strong>sre</strong> (Confidence: 0.96). Routed to SRE Specialist.</div>
+                <div class="step-desc" id="step-2-desc">Classifies incident into sre, flaky_test, security, or cloud_infra.</div>
               </div>
             </div>
 
-            <div class="step-item completed" id="step-3">
-              <div class="step-icon" aria-hidden="true">&#10003;</div>
+            <div class="step-item" id="step-3">
+              <div class="step-icon" aria-hidden="true">3</div>
               <div class="step-body">
                 <div class="step-title">3. Semantic Code Search & Git Blame</div>
-                <div class="step-desc" id="step-3-desc">Found symbol `process_cart` in `app/services/checkout.py`. Suspect commit `c8f2a17`.</div>
+                <div class="step-desc" id="step-3-desc">Parses real stack trace, inspects AST symbols, and queries RAG + Git history.</div>
               </div>
             </div>
 
-            <div class="step-item completed" id="step-4">
-              <div class="step-icon" aria-hidden="true">&#10003;</div>
+            <div class="step-item" id="step-4">
+              <div class="step-icon" aria-hidden="true">4</div>
               <div class="step-body">
                 <div class="step-title">4. Patch Synthesis & Doc-Aware Test Gen</div>
-                <div class="step-desc" id="step-4-desc">Generated patch and unit test. Passed 4 validation gates.</div>
+                <div class="step-desc" id="step-4-desc">Synthesizes unified diff, validates with git apply --check, runs 4 test gates &amp; AI audit.</div>
               </div>
             </div>
 
@@ -193,7 +189,7 @@ AttributeError: 'NoneType' object has no attribute 'customer_id'</textarea>
               <div class="step-icon" aria-hidden="true">!</div>
               <div class="step-body">
                 <div class="step-title">5. Human-in-the-Loop Reviewer Gate</div>
-                <div class="step-desc" id="step-5-desc">Awaiting engineer confirmation to push branch and open GitHub Draft PR.</div>
+                <div class="step-desc" id="step-5-desc">Click "Execute Agentic Investigation" to diagnose the live CI trace.</div>
               </div>
             </div>
           </div>
@@ -201,30 +197,24 @@ AttributeError: 'NoneType' object has no attribute 'customer_id'</textarea>
           <!-- 4-Tier Validation Gates Display -->
           <h3 class="form-label" style="margin-top: 1rem;">4-Tier Deterministic Validation Gates</h3>
           <div class="gates-container" id="gates-container">
-            <div class="gate-badge pass" id="gate-1">
-              <span aria-hidden="true">&#10004;</span> Gate 1: Fails Before Patch
+            <div class="gate-badge" id="gate-1">
+              <span aria-hidden="true">&#8226;</span> Gate 1: Fails Before Patch
             </div>
-            <div class="gate-badge pass" id="gate-2">
-              <span aria-hidden="true">&#10004;</span> Gate 2: Passes After Patch
+            <div class="gate-badge" id="gate-2">
+              <span aria-hidden="true">&#8226;</span> Gate 2: Passes After Patch
             </div>
-            <div class="gate-badge pass" id="gate-3">
-              <span aria-hidden="true">&#10004;</span> Gate 3: 10x Consecutive Stability
+            <div class="gate-badge" id="gate-3">
+              <span aria-hidden="true">&#8226;</span> Gate 3: 10x Consecutive Stability
             </div>
-            <div class="gate-badge pass" id="gate-4">
-              <span aria-hidden="true">&#10004;</span> Gate 4: Coverage Delta (+3.8%)
+            <div class="gate-badge" id="gate-4">
+              <span aria-hidden="true">&#8226;</span> Gate 4: Coverage Delta
             </div>
           </div>
 
           <!-- Patch Diff Preview -->
           <h3 class="form-label">Proposed Remediation Patch (git diff -u)</h3>
           <div class="diff-viewer" tabindex="0" aria-label="Unified git diff viewer">
-            <span class="diff-line-header">--- a/app/services/checkout.py</span>
-            <span class="diff-line-header">+++ b/app/services/checkout.py</span>
-            <span class="diff-line-header">@@ -83,3 +83,5 @@ def process_cart(cart):</span>
-            <span class="diff-line-del">-    user_id = cart.user.customer_id</span>
-            <span class="diff-line-add">+    if not cart or not cart.user:</span>
-            <span class="diff-line-add">+        raise ValueError("Invalid checkout session: cart user cannot be None")</span>
-            <span class="diff-line-add">+    user_id = cart.user.customer_id</span>
+            <span class="diff-line-header"># Run "Execute Agentic Investigation" to generate a live surgical unified diff</span>
           </div>
 
           <!-- Action Buttons for Human Gate -->
@@ -319,18 +309,18 @@ Categorize incoming CI failures with strict JSON schema:
         <div class="stat-grid" style="margin-bottom: 1.5rem;">
           <div class="stat-card">
             <div class="stat-label">FastAPI Status</div>
-            <div class="stat-value" style="color: var(--accent-emerald);">HEALTHY</div>
-            <div class="stat-trend trend-positive">Uptime: 100%</div>
+            <div class="stat-value" id="diag-fastapi-status" style="color: var(--accent-emerald);">HEALTHY</div>
+            <div class="stat-trend trend-positive" id="diag-fastapi-sub">Checking live endpoint...</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Sourcegraph OSS</div>
-            <div class="stat-value" style="color: var(--accent-amber);">OFFLINE</div>
-            <div class="stat-trend trend-neutral">Deterministic Git Active</div>
+            <div class="stat-label">Code Search (Sourcegraph / Git)</div>
+            <div class="stat-value" id="diag-sourcegraph-status" style="color: var(--accent-emerald);">ACTIVE</div>
+            <div class="stat-trend trend-positive" id="diag-sourcegraph-sub">Deterministic Git + AST Engine Ready</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">Prometheus Metric Exporter</div>
-            <div class="stat-value" style="color: var(--accent-emerald);">MOUNTED</div>
-            <div class="stat-trend trend-positive">Path: /metrics</div>
+            <div class="stat-value" id="diag-prometheus-status" style="color: var(--accent-emerald);">MOUNTED</div>
+            <div class="stat-trend trend-positive" id="diag-git-sha">Path: /metrics</div>
           </div>
         </div>
 

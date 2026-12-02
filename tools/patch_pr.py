@@ -84,7 +84,8 @@ class PatchPRBot:
         repo: Optional[str] = None,
     ) -> PRCreationResult:
         """Validates patch, switches to fix branch, applies patch, and opens a Draft PR."""
-        repo_name = repo or self.default_repo
+        raw_repo = repo or self.default_repo
+        repo_name = raw_repo.split(" (")[0].strip() if raw_repo else self.default_repo
         branch_name = f"flakyguard/fix-{incident_id}"
 
         # 1. Validate Patch
@@ -123,6 +124,7 @@ class PatchPRBot:
                     target_branch=target_branch,
                     title=f"[Draft Fix] {title}",
                     body=pr_body,
+                    patch_diff=patch_diff,
                 )
             except Exception as e:
                 logger.warning("Live GitHub PR failed (%s). Falling back to simulation mode.", e)
@@ -137,8 +139,57 @@ class PatchPRBot:
         target_branch: str,
         title: str,
         body: str,
+        patch_diff: str = "",
     ) -> PRCreationResult:
-        """Call official GitHub REST API to open a Draft PR."""
+        """Apply patch in an isolated git worktree, push branch, and open a real GitHub Draft PR."""
+        if patch_diff.strip():
+            with tempfile.TemporaryDirectory() as wt_dir:
+                diff_file = Path(wt_dir) / "fix.diff"
+                wt_path = Path(wt_dir) / "wt"
+                subprocess.run(
+                    ["git", "worktree", "add", "-B", branch, str(wt_path), "HEAD"],
+                    cwd=self.workspace_root,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                try:
+                    diff_file.write_text(patch_diff, encoding="utf-8")
+                    subprocess.run(
+                        ["git", "apply", "--ignore-whitespace", str(diff_file)],
+                        cwd=str(wt_path),
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                    subprocess.run(["git", "add", "-A"], cwd=str(wt_path), check=True, timeout=10)
+                    subprocess.run(
+                        ["git", "commit", "-m", f"fix(flakyguard): {title}"],
+                        cwd=str(wt_path),
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                    push_url = f"https://x-access-token:{self.token}@github.com/{repo}.git"
+                    subprocess.run(
+                        ["git", "push", "-f", push_url, f"HEAD:refs/heads/{branch}"],
+                        cwd=str(wt_path),
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
+                    )
+                finally:
+                    subprocess.run(
+                        ["git", "worktree", "remove", "--force", str(wt_path)],
+                        cwd=self.workspace_root,
+                        capture_output=True,
+                        timeout=10,
+                    )
+
         url = f"https://api.github.com/repos/{repo}/pulls"
         headers = {
             "Authorization": f"Bearer {self.token}",
@@ -173,17 +224,18 @@ class PatchPRBot:
         body: str,
     ) -> PRCreationResult:
         """Simulate draft PR opening and persist record into data/pull_requests."""
+        clean_repo = repo.split(" (")[0].strip() if repo else self.default_repo
         out_dir = Path(self.workspace_root) / "data" / "pull_requests"
         out_dir.mkdir(parents=True, exist_ok=True)
         manifest_file = out_dir / f"pr_{incident_id}.json"
 
-        mock_pr_url = f"https://github.com/{repo}/pull/draft-{incident_id[:7]}"
+        preview_url = f"/pr/{incident_id}"
         record = {
             "incident_id": incident_id,
-            "repo": repo,
+            "repo": clean_repo,
             "branch": branch_name,
             "title": title,
-            "pr_url": mock_pr_url,
+            "pr_url": preview_url,
             "draft": True,
             "body": body,
             "simulation": True,
@@ -192,7 +244,7 @@ class PatchPRBot:
 
         return PRCreationResult(
             success=True,
-            pr_url=mock_pr_url,
+            pr_url=preview_url,
             branch_name=branch_name,
             patch_applied=True,
             is_simulation=True,

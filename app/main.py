@@ -11,7 +11,7 @@ from prometheus_client import make_asgi_app
 from app.config import settings
 from app.api.health import router as health_router
 from app.api.rag import router as rag_router
-from app.api.incidents import router as incidents_router
+from app.api.incidents import router as incidents_router, pr_router
 from app.api.alerts import router as alerts_router
 
 
@@ -42,6 +42,7 @@ app.add_middleware(
 app.include_router(health_router)
 app.include_router(rag_router)
 app.include_router(incidents_router)
+app.include_router(pr_router)
 app.include_router(alerts_router)
 
 # Mount Prometheus metrics endpoint

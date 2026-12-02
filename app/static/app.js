@@ -76,32 +76,88 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnDemoCi = document.getElementById("btn-run-demo-ci");
   const demoScenarioSelect = document.getElementById("demo-scenario-select");
 
-  if (btnDemoCi && demoScenarioSelect) {
-    btnDemoCi.addEventListener("click", async () => {
-      const scenario = demoScenarioSelect.value;
+  async function refreshLiveDiagnostics() {
+    try {
+      const resp = await fetch("/api/v1/health");
+      if (!resp.ok) return;
+      const h = await resp.json();
+      if (h.git) {
+        const repoInput = document.getElementById("incident-repo");
+        const shaInput = document.getElementById("incident-commit");
+        if (repoInput && h.git.repo_branch) repoInput.value = h.git.repo_branch;
+        if (shaInput && h.git.head_sha) shaInput.value = h.git.head_sha;
+      }
+      const statActive = document.getElementById("stat-active-incidents");
+      const statAwaiting = document.getElementById("stat-awaiting-trend");
+      if (statActive && typeof h.active_incidents === "number") {
+        statActive.textContent = String(h.active_incidents);
+      }
+      if (statAwaiting && typeof h.awaiting_approval === "number") {
+        statAwaiting.textContent = `${h.awaiting_approval} Awaiting Approval`;
+      }
+
+      const diagFastapiSub = document.getElementById("diag-fastapi-sub");
+      const diagSgStatus = document.getElementById("diag-sourcegraph-status");
+      const diagSgSub = document.getElementById("diag-sourcegraph-sub");
+      const searchPill = document.getElementById("search-engine-pill");
+      const diagSha = document.getElementById("diag-git-sha");
+
+      if (diagFastapiSub) diagFastapiSub.textContent = `Env: ${h.environment} • LLM: ${h.llm_provider}`;
+      if (diagSha && h.git?.head_sha) diagSha.textContent = `Path: /metrics • HEAD: ${h.git.head_sha}`;
+
+      const sgOnline = Boolean(h.features?.sourcegraph_reachable);
+      if (diagSgStatus) {
+        diagSgStatus.textContent = sgOnline ? "ONLINE (:7080)" : "ACTIVE (GIT + AST)";
+        diagSgStatus.style.color = "var(--accent-emerald)";
+      }
+      if (diagSgSub) {
+        diagSgSub.textContent = sgOnline
+          ? "Sourcegraph GraphQL + Git Fallback Connected"
+          : "Built-in Git Grep + AST Search Active (:7080 optional)";
+      }
+      if (searchPill) {
+        searchPill.textContent = sgOnline ? "Engine: Sourcegraph GraphQL" : "Engine: Built-in Git + AST Search";
+      }
+    } catch (_) {
+      // Ignore transient load error
+    }
+  }
+
+  async function runDemoFailureTrace(scenario) {
+    if (btnDemoCi) {
       btnDemoCi.disabled = true;
       btnDemoCi.textContent = "Running pytest...";
-      notificationArea.innerHTML = `<span style="color: var(--accent-cyan); font-weight: 600;">&#8635; Running live pytest suite in demo_target_repo (${escapeHtml(scenario)})...</span>`;
-      try {
-        const resp = await fetch("/api/v1/demo/run-ci", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ scenario }),
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const res = await resp.json();
-        document.getElementById("incident-repo").value = res.repo;
-        document.getElementById("incident-commit").value = res.commit_sha;
-        document.getElementById("incident-log-text").value = res.log_text;
-        notificationArea.innerHTML = `<span style="color: var(--accent-amber); font-weight: 600;">&#9888; Live CI Failure Captured (exit code ${res.exit_code}). Click "Execute Agentic Investigation" to diagnose &amp; patch!</span>`;
-      } catch (err) {
-        notificationArea.innerHTML = `<span style="color: var(--accent-rose);">&#10008; Failed to run demo CI: ${escapeHtml(err.message)}</span>`;
-      } finally {
+    }
+    notificationArea.innerHTML = `<span style="color: var(--accent-cyan); font-weight: 600;">&#8635; Running live pytest suite in demo_target_repo (${escapeHtml(scenario)})...</span>`;
+    try {
+      const resp = await fetch("/api/v1/demo/run-ci", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenario }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const res = await resp.json();
+      document.getElementById("incident-repo").value = res.repo;
+      document.getElementById("incident-commit").value = res.commit_sha;
+      document.getElementById("incident-log-text").value = res.log_text;
+      notificationArea.innerHTML = `<span style="color: var(--accent-amber); font-weight: 600;">&#9888; Live CI Failure Captured (exit code ${res.exit_code}). Click "Execute Agentic Investigation" to diagnose &amp; patch!</span>`;
+    } catch (err) {
+      notificationArea.innerHTML = `<span style="color: var(--accent-rose);">&#10008; Failed to run demo CI: ${escapeHtml(err.message)}</span>`;
+    } finally {
+      if (btnDemoCi) {
         btnDemoCi.disabled = false;
         btnDemoCi.textContent = "Run Real CI Failure";
       }
-    });
+    }
   }
+
+  if (btnDemoCi && demoScenarioSelect) {
+    btnDemoCi.addEventListener("click", () => runDemoFailureTrace(demoScenarioSelect.value));
+  }
+
+  // Hydrate real git SHA, live diagnostics, and an initial real pytest failure trace on load
+  refreshLiveDiagnostics();
+  runDemoFailureTrace(demoScenarioSelect ? demoScenarioSelect.value : "discounts");
 
   if (incidentForm) {
     incidentForm.addEventListener("submit", async (e) => {
@@ -152,6 +208,15 @@ document.addEventListener("DOMContentLoaded", () => {
         if (step3) step3.textContent = `${data.culprit_file || "unknown"} (${data.culprit_symbol || "symbol"}) • Commit ${data.commit_sha} • ${flakiness.is_flaky ? "Flaky → Quarantine" : "Regression → Patch"}`;
         if (step4) step4.textContent = `git apply --check: ${data.patch_applies ? "PASSED" : "FAILED"} • Responsible AI Confidence: ${data.audit?.confidence ?? "-"}/5 (${data.audit?.risk_level || "LOW"} risk).`;
         if (step5) step5.textContent = data.root_cause || "Awaiting engineer confirmation.";
+
+        ["step-1", "step-2", "step-3", "step-4"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.classList.add("completed");
+          const icon = el.querySelector(".step-icon");
+          if (icon) icon.innerHTML = "&#10003;";
+        });
+        refreshLiveDiagnostics();
 
         const gates = data.test_validation || {};
         const setGate = (id, passed, label) => {
@@ -220,10 +285,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (action === "approve") {
         pipelineBadge.style.color = "var(--accent-emerald)";
+        const isLiveGithub = updated.pr_url && updated.pr_url.startsWith("https://github.com/");
+        const prLabel = isLiveGithub ? "View Live Draft PR on GitHub &rarr;" : "View Draft PR Preview &rarr;";
         notificationArea.innerHTML = `
           <span style="color: var(--accent-emerald); font-weight: 600;">
-            &#10004; Draft PR Approved! Branch <code>flakyguard/fix-${currentIncidentId.toLowerCase()}</code> created.
-            ${updated.pr_url ? `<br><a href="${updated.pr_url}" target="_blank" style="color:var(--accent-cyan); text-decoration:underline;">View Draft PR on GitHub &rarr;</a>` : ''}
+            &#10004; Draft PR Approved! Branch <code>flakyguard/fix-${escapeHtml(currentIncidentId)}</code> created.
+            ${updated.pr_url ? `<br><a href="${escapeHtml(updated.pr_url)}" target="_blank" style="color:var(--accent-cyan); text-decoration:underline;">${prLabel}</a>` : ''}
           </span>
         `;
       } else if (action === "quarantine") {
