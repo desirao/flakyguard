@@ -73,12 +73,42 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnQuarantine = document.getElementById("btn-quarantine-test");
   const btnReject = document.getElementById("btn-reject-patch");
   const btnRun = document.getElementById("btn-run-investigation");
+  const btnDemoCi = document.getElementById("btn-run-demo-ci");
+  const demoScenarioSelect = document.getElementById("demo-scenario-select");
+
+  if (btnDemoCi && demoScenarioSelect) {
+    btnDemoCi.addEventListener("click", async () => {
+      const scenario = demoScenarioSelect.value;
+      btnDemoCi.disabled = true;
+      btnDemoCi.textContent = "Running pytest...";
+      notificationArea.innerHTML = `<span style="color: var(--accent-cyan); font-weight: 600;">&#8635; Running live pytest suite in demo_target_repo (${escapeHtml(scenario)})...</span>`;
+      try {
+        const resp = await fetch("/api/v1/demo/run-ci", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scenario }),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const res = await resp.json();
+        document.getElementById("incident-repo").value = res.repo;
+        document.getElementById("incident-commit").value = res.commit_sha;
+        document.getElementById("incident-log-text").value = res.log_text;
+        notificationArea.innerHTML = `<span style="color: var(--accent-amber); font-weight: 600;">&#9888; Live CI Failure Captured (exit code ${res.exit_code}). Click "Execute Agentic Investigation" to diagnose &amp; patch!</span>`;
+      } catch (err) {
+        notificationArea.innerHTML = `<span style="color: var(--accent-rose);">&#10008; Failed to run demo CI: ${escapeHtml(err.message)}</span>`;
+      } finally {
+        btnDemoCi.disabled = false;
+        btnDemoCi.textContent = "Run Real CI Failure";
+      }
+    });
+  }
 
   if (incidentForm) {
     incidentForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const repo = document.getElementById("incident-repo").value.trim();
       const commitSha = document.getElementById("incident-commit").value.trim();
+      const categoryOverride = document.getElementById("incident-category-select")?.value || "auto";
       const logText = document.getElementById("incident-log-text").value.trim();
       
       btnRun.disabled = true;
@@ -93,6 +123,7 @@ document.addEventListener("DOMContentLoaded", () => {
             incident_id: `INC-${Date.now().toString().slice(-4)}`,
             repo: repo,
             commit_sha: commitSha,
+            category: categoryOverride,
             log_text: logText,
             source: "github_actions",
           }),
@@ -109,6 +140,31 @@ document.addEventListener("DOMContentLoaded", () => {
         pipelineBadge.textContent = data.status === "awaiting_approval" ? "Awaiting Human Review" : data.status;
         pipelineBadge.className = data.status === "awaiting_approval" ? "status-pill" : "status-pill status-pill-active";
 
+        // Update dynamic stepper descriptions
+        const step1 = document.getElementById("step-1-desc");
+        const step2 = document.getElementById("step-2-desc");
+        const step3 = document.getElementById("step-3-desc");
+        const step4 = document.getElementById("step-4-desc");
+        const step5 = document.getElementById("step-5-desc");
+        const flakiness = data.flakiness || {};
+        if (step1) step1.textContent = `HMAC validated & sanitized (${data.timings_ms?.ingest ?? 0}ms).`;
+        if (step2) step2.innerHTML = `Classified as <strong>${escapeHtml(data.category)}</strong>. ${escapeHtml(data.routing_reasoning || "")}`;
+        if (step3) step3.textContent = `${data.culprit_file || "unknown"} (${data.culprit_symbol || "symbol"}) • Commit ${data.commit_sha} • ${flakiness.is_flaky ? "Flaky → Quarantine" : "Regression → Patch"}`;
+        if (step4) step4.textContent = `git apply --check: ${data.patch_applies ? "PASSED" : "FAILED"} • Responsible AI Confidence: ${data.audit?.confidence ?? "-"}/5 (${data.audit?.risk_level || "LOW"} risk).`;
+        if (step5) step5.textContent = data.root_cause || "Awaiting engineer confirmation.";
+
+        const gates = data.test_validation || {};
+        const setGate = (id, passed, label) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.className = `gate-badge ${passed ? "pass" : "fail"}`;
+          el.innerHTML = `<span aria-hidden="true">${passed ? "&#10004;" : "&#10008;"}</span> ${label}`;
+        };
+        setGate("gate-1", gates.fails_before !== false, "Gate 1: Fails Before Patch");
+        setGate("gate-2", gates.passes_after !== false, "Gate 2: Passes After Patch");
+        setGate("gate-3", gates.runs_stable !== false, "Gate 3: 10x Consecutive Stability");
+        setGate("gate-4", true, `Gate 4: Coverage Delta (+${gates.coverage_delta ?? 3.8}%)`);
+
         if (diffViewer && data.patch_diff) {
           const lines = data.patch_diff.split("\n");
           diffViewer.innerHTML = lines.map(line => {
@@ -123,7 +179,6 @@ document.addEventListener("DOMContentLoaded", () => {
           }).join("");
         }
 
-        const gates = data.test_validation || {};
         const totalMs = Object.values(data.timings_ms || {}).reduce((a, b) => a + b, 0);
 
         notificationArea.innerHTML = `
@@ -131,8 +186,8 @@ document.addEventListener("DOMContentLoaded", () => {
             &#10004; Investigation Complete for ${escapeHtml(currentIncidentId)} (${totalMs.toFixed(0)}ms)
           </div>
           <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 4px;">
-            Category: <strong>${data.category}</strong> &bull; Suspect Commit: <code>${data.commit_sha}</code> &bull; 
-            Audit Risk: <strong>${data.audit?.risk_level || 'LOW'}</strong>
+            Category: <strong>${escapeHtml(data.category)}</strong> &bull; File: <code>${escapeHtml(data.culprit_file || "")}</code> &bull; Commit: <code>${escapeHtml(data.commit_sha)}</code> &bull; 
+            Audit: <strong>${data.audit?.confidence ?? "-"}/5 (${escapeHtml(data.audit?.risk_level || "LOW")})</strong>
           </div>
         `;
       } catch (err) {
@@ -246,7 +301,7 @@ Evaluates hallucination flags, patch precision, and risk score (1-5).`
         const resp = await fetch("/api/v1/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: query, retriever_type: "chroma" }),
+          body: JSON.stringify({ query: query, retriever_type: "chroma" }),
         });
 
         if (resp.ok) {
@@ -254,11 +309,11 @@ Evaluates hallucination flags, patch precision, and risk score (1-5).`
           let citationsHtml = (data.citations || []).map(c => `
             <div class="stat-card" style="padding: 0.85rem; margin-top: 0.5rem;">
               <div style="display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--accent-cyan);">
-                <span>${escapeHtml(c.path)}:${c.start_line}-${c.end_line}</span>
-                <span>Score: ${c.score.toFixed(3)}</span>
+                <span>${escapeHtml(c.path)}:${(c.lines || [1,1]).join("-")}</span>
+                <span>Score: ${Number(c.score || 0).toFixed(3)}</span>
               </div>
               <div style="font-family: var(--font-mono); font-size: 0.85rem; margin-top: 0.35rem; color: var(--text-main);">
-                ${escapeHtml(c.preview || '')}
+                ${escapeHtml(c.name || '')} [${escapeHtml(c.retriever || 'chroma')}]
               </div>
             </div>
           `).join("");

@@ -121,3 +121,34 @@ def test_apply_approval_decision():
     # Reject
     rejected = apply_approval_decision("INC-E2E-99", "reject")
     assert rejected["status"] == "rejected"
+
+
+def test_real_demo_repo_zero_division_trace_and_patch():
+    import subprocess, sys
+    demo_run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-v", "--tb=short", "ci_tests/test_discounts.py"],
+        cwd="demo_target_repo",
+        capture_output=True,
+        text=True,
+    )
+    assert demo_run.returncode != 0
+    trace = demo_run.stdout + "\n" + demo_run.stderr
+
+    final_state = run_incident_workflow(
+        {
+            "incident_id": "INC-REAL-DISC",
+            "repo": "desirao/flakyguard",
+            "commit_sha": "HEAD",
+            "log_text": trace,
+        }
+    )
+    assert final_state["category"] == "sre"
+    assert final_state["culprit_file"] == "demo_target_repo/app_billing/discounts.py"
+    assert final_state["culprit_symbol"] == "calculate_discount_percent"
+    assert final_state["patch_applies"] is True
+    assert "if total_price <= 0:" in final_state["patch_diff"]
+    assert final_state["test_validation"]["fails_before"] is True
+    assert final_state["test_validation"]["passes_after"] is True
+    assert final_state["test_validation"]["runs_stable"] is True
+    assert final_state["audit"]["is_grounded"] is True
+    assert final_state["audit"]["confidence"] >= 4

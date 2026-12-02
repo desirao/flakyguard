@@ -105,3 +105,26 @@ def test_ingest_prometheus_alert():
     data = res.json()
     assert data["status"] == "ingested"
     assert "incident_id" in data
+
+
+def test_demo_run_ci_and_investigate_real_repo():
+    ci_res = client.post("/api/v1/demo/run-ci", json={"scenario": "orders"})
+    assert ci_res.status_code == 200
+    ci_data = ci_res.json()
+    assert ci_data["exit_code"] != 0
+    assert "KeyError" in ci_data["log_text"]
+
+    inv_res = client.post(
+        "/api/v1/incidents/investigate",
+        json={
+            "incident_id": "INC-DEMO-ORDERS",
+            "repo": ci_data["repo"],
+            "commit_sha": ci_data["commit_sha"],
+            "log_text": ci_data["log_text"],
+        },
+    )
+    assert inv_res.status_code == 200
+    inv = inv_res.json()
+    assert inv["culprit_file"] == "demo_target_repo/app_billing/orders.py"
+    assert inv["patch_applies"] is True
+    assert inv["test_validation"]["overall_pass"] is True

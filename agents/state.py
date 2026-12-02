@@ -34,6 +34,9 @@ class IncidentState(TypedDict):
     similar_incidents: List[Dict[str, Any]]   # RAG hits with similarity scores and runbook citations
     react_trace: List[Dict[str, Any]]         # [{iteration, thought, action, observation}]
     root_cause: str
+    culprit_file: Optional[str]
+    culprit_symbol: Optional[str]
+    test_file: Optional[str]
     patch_diff: str
     patch_applies: bool
     pr_url: Optional[str]

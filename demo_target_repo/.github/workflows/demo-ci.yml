@@ -1,0 +1,46 @@
+name: Demo Shop CI (Triggers FlakyGuard-AI on Failure)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  run-billing-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install pytest
+        run: pip install pytest
+
+      - name: Run Billing CI Suite
+        run: pytest -v ci_tests/ | tee ci_failure.log
+
+      - name: Notify Live FlakyGuard-AI Server on Failure
+        if: failure()
+        env:
+          FLAKYGUARD_URL: ${{ secrets.FLAKYGUARD_URL || 'http://100.54.246.16:8000' }}
+          FLAKYGUARD_SECRET: ${{ secrets.FLAKYGUARD_WEBHOOK_SECRET || 'flakyguard-ci-hmac-secret-test' }}
+        run: |
+          FAILURE_LOG=$(tail -n 100 ci_failure.log | base64 -w 0)
+          PAYLOAD=$(cat <<EOF
+          {
+            "event": "workflow_failure",
+            "repo": "${{ github.repository }}",
+            "commit_sha": "${{ github.sha }}",
+            "log_base64": "$FAILURE_LOG"
+          }
+          EOF
+          )
+          SIGNATURE=$(echo -n "$PAYLOAD" | openssl dgst -sha256 -hmac "$FLAKYGUARD_SECRET" | awk '{print $2}')
+          curl -s -X POST "$FLAKYGUARD_URL/api/v1/incidents/investigate" \
+            -H "Content-Type: application/json" \
+            -H "X-Hub-Signature-256: sha256=$SIGNATURE" \
+            -d "$PAYLOAD"

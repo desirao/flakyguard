@@ -98,6 +98,21 @@
 
           <form id="incident-form" aria-label="Submit CI Failure Log for Triage">
             <div class="form-group">
+              <label for="demo-scenario-select" class="form-label">Live Target Repo Scenario (demo_target_repo)</label>
+              <div style="display: flex; gap: 0.5rem;">
+                <select id="demo-scenario-select" class="form-control" style="flex: 1;">
+                  <option value="discounts">ZeroDivisionError — app_billing/discounts.py</option>
+                  <option value="checkout">AttributeError — app_billing/checkout.py</option>
+                  <option value="orders">KeyError — app_billing/orders.py</option>
+                  <option value="flaky_lock">Flaky Test (TimeoutError) — test_flaky_lock.py</option>
+                </select>
+                <button type="button" id="btn-run-demo-ci" class="btn btn-secondary" style="white-space: nowrap;">
+                  Run Real CI Failure
+                </button>
+              </div>
+            </div>
+
+            <div class="form-group">
               <label for="incident-repo" class="form-label">Repository & Branch</label>
               <input type="text" id="incident-repo" class="form-control" value="desirao/flakyguard (main)" required>
             </div>
@@ -141,61 +156,61 @@ AttributeError: 'NoneType' object has no attribute 'customer_id'</textarea>
           </div>
 
           <!-- Stepper Workflow -->
-          <div class="stepper" aria-label="Investigation pipeline progression">
-            <div class="step-item completed">
+          <div class="stepper" id="pipeline-stepper" aria-label="Investigation pipeline progression">
+            <div class="step-item completed" id="step-1">
               <div class="step-icon" aria-hidden="true">&#10003;</div>
               <div class="step-body">
                 <div class="step-title">1. Webhook Ingest & Secret Redaction</div>
-                <div class="step-desc">HMAC validated. Redacted 0 credentials, 1 IP address.</div>
+                <div class="step-desc" id="step-1-desc">HMAC validated. Redacted 0 credentials, 1 IP address.</div>
               </div>
             </div>
 
-            <div class="step-item completed">
+            <div class="step-item completed" id="step-2">
               <div class="step-icon" aria-hidden="true">&#10003;</div>
               <div class="step-body">
                 <div class="step-title">2. Chain-of-Thought Router (router_v2)</div>
-                <div class="step-desc">Classified as <strong>sre</strong> (Confidence: 0.96). Routed to SRE Specialist.</div>
+                <div class="step-desc" id="step-2-desc">Classified as <strong>sre</strong> (Confidence: 0.96). Routed to SRE Specialist.</div>
               </div>
             </div>
 
-            <div class="step-item completed">
+            <div class="step-item completed" id="step-3">
               <div class="step-icon" aria-hidden="true">&#10003;</div>
               <div class="step-body">
                 <div class="step-title">3. Semantic Code Search & Git Blame</div>
-                <div class="step-desc">Found symbol `process_cart` in `app/services/checkout.py`. Suspect commit `c8f2a17`.</div>
+                <div class="step-desc" id="step-3-desc">Found symbol `process_cart` in `app/services/checkout.py`. Suspect commit `c8f2a17`.</div>
               </div>
             </div>
 
-            <div class="step-item completed">
+            <div class="step-item completed" id="step-4">
               <div class="step-icon" aria-hidden="true">&#10003;</div>
               <div class="step-body">
                 <div class="step-title">4. Patch Synthesis & Doc-Aware Test Gen</div>
-                <div class="step-desc">Generated patch and unit test. Passed 4 validation gates.</div>
+                <div class="step-desc" id="step-4-desc">Generated patch and unit test. Passed 4 validation gates.</div>
               </div>
             </div>
 
-            <div class="step-item active">
+            <div class="step-item active" id="step-5">
               <div class="step-icon" aria-hidden="true">!</div>
               <div class="step-body">
                 <div class="step-title">5. Human-in-the-Loop Reviewer Gate</div>
-                <div class="step-desc">Awaiting engineer confirmation to push branch and open GitHub Draft PR.</div>
+                <div class="step-desc" id="step-5-desc">Awaiting engineer confirmation to push branch and open GitHub Draft PR.</div>
               </div>
             </div>
           </div>
 
           <!-- 4-Tier Validation Gates Display -->
           <h3 class="form-label" style="margin-top: 1rem;">4-Tier Deterministic Validation Gates</h3>
-          <div class="gates-container">
-            <div class="gate-badge pass">
+          <div class="gates-container" id="gates-container">
+            <div class="gate-badge pass" id="gate-1">
               <span aria-hidden="true">&#10004;</span> Gate 1: Fails Before Patch
             </div>
-            <div class="gate-badge pass">
+            <div class="gate-badge pass" id="gate-2">
               <span aria-hidden="true">&#10004;</span> Gate 2: Passes After Patch
             </div>
-            <div class="gate-badge pass">
+            <div class="gate-badge pass" id="gate-3">
               <span aria-hidden="true">&#10004;</span> Gate 3: 10x Consecutive Stability
             </div>
-            <div class="gate-badge pass">
+            <div class="gate-badge pass" id="gate-4">
               <span aria-hidden="true">&#10004;</span> Gate 4: Coverage Delta (+3.8%)
             </div>
           </div>
